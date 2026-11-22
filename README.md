@@ -27,6 +27,7 @@ A diferencia de chatbots convencionales o cadenas lineales de automatización, `
 2. **Gobernanza Human-In-The-Loop (HITL) Nativa:** Pausa transparente del grafo mediante `interrupt()` y persistencia transaccional de checkpoints ante operaciones de riesgo `HIGH` o `CRITICAL`.
 3. **Reversibilidad y Compensación Automática:** Motor de rollback que ejecuta compensadores (`tool.rollback_func`) en orden cronológico inverso ante fallos detectados por el motor de verificación (`VerifierEngine`).
 4. **Seguridad Perimetral y Zero-Trust:** Mitigación activa contra SSRF y DNS Rebinding mediante **DNS Pinning a nivel TCP**, desinfección universal contra Directory Traversal e inyecciones de comandos shell, y firmas criptográficas **HMAC-SHA256**.
+5. **Consumo Nativo de MCP (Model Context Protocol):** Soporte de transporte HTTP remoto y Streamable HTTP vía `jg_sdk.mcp.McpHttpClient` con validación SSRF perimetral, truncado de seguridad a 64 KB y schema pinning canónico.
 
 ### Documentación Técnica Modular
 Estructurada en múltiples idiomas bajo [`docs/`](docs/README.md):

@@ -1,14 +1,14 @@
 # CONTEXTO DE PROYECTO: jg_agente
 
-**Versión del documento:** 1.7.0  
-**Fecha de consolidación:** 19 de noviembre de 2026  
+**Versión del documento:** 1.7.1  
+**Fecha de consolidación:** 22 de noviembre de 2026  
 **Componente:** Execution Plane (Motor Autónomo de Ejecución)  
-**Estado:** Producción / Consolidado en v1.7.0. Endurecimiento Anti-Fallback IA y Seguridad (Fase 2):
-- Descomposición SOLID de Clases y Nodos y Desacoplamiento Services-API (ISSUE-11):
-  * Descomposición de Clases Monolíticas (Regla 8.1): `CapabilityRegistry` modularizado en sub-registros especializados `ToolRegistry`, `EngineRegistry` y `PluginCatalog` preservando compatibilidad transparente (`__getattr__`); `SecurityAuditLogger` modularizado delegando la formulación de eventos en `AuditRecorder` (`app/security/audit_recorder.py`); `SSRFValidator` ajustado a <= 10 métodos públicos delegando helpers de argumentos. Todas las clases del runtime quedan estrictamente con <= 10 métodos públicos.
+**Estado:** Producción / Consolidado en v1.7.1. Endurecimiento Anti-Fallback IA y Seguridad (Fase 2):
+- Descomposición SOLID de Clases y Nodos, Tipado Polimórfico SDK y Desacoplamiento Services-API (ISSUE-11 / commits `e305507`, `993f941`, `951bd79`):
+  * Descomposición de Clases Monolíticas (Regla 8.1): `CapabilityRegistry` (`app/core/registry.py`) modularizado en sub-registros especializados `ToolRegistry`, `EngineRegistry` y `PluginCatalog` (`app/core/registry_subregistries.py`) preservando compatibilidad transparente (`__getattr__`) y soporte de tipado polimórfico `AgentTool | SDKAgentTool`; `SecurityAuditLogger` modularizado delegando la formulación de eventos en `AuditRecorder` (`app/security/audit_recorder.py`); `SSRFValidator` ajustado a <= 10 métodos públicos delegando helpers de argumentos. Todas las clases del runtime quedan estrictamente con <= 10 métodos públicos.
   * Desacoplamiento Unidireccional Services -> API: Erradicado el 100% de los imports inversos desde `app/services/` hacia `app/api/executions` mediante la extracción de `persist_execution_outcome` en `app/services/execution_persistence_service.py` con respaldo automático a spool de emergencia (`spool_emergency_execution`), unificando la persistencia en `execution_orchestrator.py`, `hitl_interrupt_service.py`, `hitl_resume_service.py` y `background_execution_service.py`.
   * Modularización de Funciones Complejas: Descompuestas en funciones auxiliares <= 40 líneas `plan_node` (`app/nodes/plan.py`), `_resolve_raw_final_response` (`app/nodes/conclude_response_synthesizer.py`), `rollback_node` (`app/nodes/rollback.py`), `verify_node` (`app/nodes/verify.py`), `evaluate_steps_risk` (`app/nodes/risk_assess_evaluator.py`) y `verify_control_plane_auth` (`app/security/auth.py`).
-  * 100% de los ficheros del core por debajo de 300 LOC y suite completa de tests pasando al 100%.
+  * Modularidad de ficheros del core (<= 300 LOC, salvo `app/core/config.py` con 302 LOC) y suite completa de 479 tests pasando al 100%.
 - Eliminación de Duplicación DRY de Contratos SDK, HMAC y SSRF (ISSUE-10): Unificación y re-exportación directa desde `jg_agente_sdk` (`jg_sdk`) de los contratos canónicos de plugins (`BasePlugin`, `BaseEngine`, `PluginMetadata`, `PlannerEngine`, `VerifierEngine`, `ObserverEngine` en `app/plugins/base.py`), herramientas y resultados (`AgentTool`, `RiskLevel`, `ToolResult`, `ToolType` en `app/models/tools.py`), modelos IO y contexto (`AgentInput`, `AgentOutput`, `UserContext`, `PersistenceMetadata` en `app/models/io.py`), enumeraciones canónicas (`ApprovalStatus`, `ExecutionStatus`, `GoalStatus`, `PersistenceStatus`, `PolicyDecision`, `RiskLevel`, `StepStatus`, `ToolType`, `VerificationStatus` en `app/models/enums.py`), registros cognitivos (`IntentModel`, `PlanStep`, `ExecutionPlan`, `StepExecutionRecord`, `ApprovalRecord`, `AuditRecord`, `SecurityEvaluationResult` en `app/models/records.py`), primitivas criptográficas HMAC (`DEFAULT_MAX_TIMESTAMP_SKEW_SECONDS`, `compute_body_sha256`, `compute_canonical_string`, `compute_hmac_signature`, `verify_hmac_signature` en `app/security/auth.py`), y políticas de red y DNS Pinning (`DEFAULT_BLOCKED_NETWORKS`, `DEFAULT_BLOCKED_HOSTNAMES`, `DEFAULT_ALLOWED_SCHEMES`, `RFC1918_NETWORKS`, `SSRFValidationError` en `app/security/ip_policy.py` y `_build_pinned_info` en `app/security/ssrf_url_inspector.py`). Erradicadas más de 400 líneas de código duplicado y fallbacks obsoletos manteniendo 100% de retrocompatibilidad.
 - Corrección de PolicyDecision, Checkpointer Asíncrono e Higiene de Excepciones (ISSUE-09): En `app/api/tools.py`, corregida la verificación de decisiones de seguridad alineándola con `PolicyDecision.REQUIRE_HUMAN_APPROVAL.value` y `PolicyDecision.DENY.value`. En `app/core/checkpointer.py`, implementado `get_checkpointer_async` con reintentos basados en `asyncio.sleep` para la inicialización en el `lifespan` de FastAPI (`app/main.py`), previniendo bloqueos del bucle de eventos. En `app/security/sanitizer.py`, erradicados los bloques ciegos `except Exception: pass` en favor de capturas tipadas `(OSError, ValueError)` con traza de depuración. En `app/core/registration_store.py`, garantizado el cierre preventivo del descriptor de archivo (`fd`) ante fallos previos a la apertura en modo texto.
 - Unificación de SSRFValidationError y Captura DNS (ISSUE-08): Eliminada la definición duplicada de `SSRFValidationError` en `app/security/ip_policy.py`, unificándola como SSOT importada desde `jg_sdk.security.ssrf`. Corregida la captura de fallos de resolución DNS en `validate_url`, `validate_url_async`, `resolve_and_pin_url` y `resolve_and_pin_url_async` (`app/security/ssrf_validator.py`) mediante `except (socket.gaierror, SSRFValidationError) as dns_err:`, garantizando que excepciones lanzadas por `resolve_host` no provoquen crash y retornen `(False, ...)`.
@@ -25,7 +25,7 @@
   * Grafo y Motor Core (`app/core/`): Descomposición de `graph.py` (730 -> 63 LOC) en `graph_builder.py`, `graph_routes.py`, `graph_nodes.py`, `graph_edges.py`, `graph_topology.py` garantizando agnosticismo radical (validado por AST). Modularización de `llm.py` (517 -> 88 LOC) en `llm_openai.py`, `llm_mock.py`, `llm_ratelimit.py`. Modularización de `registration.py` (534 -> 32 LOC) en `registration_client.py`, `registration_service.py`, `registration_store.py`. Modularización de `checkpointer.py` (326 -> 183 LOC) y `plugin_manager.py` (349 -> 229 LOC).
   * Nodos Cognitivos (`app/nodes/`): `reason.py` (609 -> 131 LOC) modularizado en `reason_plan_expander.py`, `reason_classifier.py`, `reason_context.py`, `reason_intent_resolver.py`. `execute.py` (458 -> 185 LOC) modularizado en `execute_step_runner.py`, `execute_approval_context.py`. `human_approval.py` (413 -> 140 LOC) en `human_approval_payload.py`, `human_approval_decision.py`. `conclude.py` (408 -> 166 LOC) en `conclude_response_synthesizer.py`, `conclude_payload_builder.py`. `risk_assess.py` (358 -> 194 LOC) en `risk_assess_evaluator.py`. `evaluate.py` (348 -> 181 LOC) en `evaluate_prompt.py`, `evaluate_parser.py`.
   * Modelos y Prompts (`app/models/`, `app/prompts/`): `manager.py` (539 -> 202 LOC) externalizando constantes en `i18n_constants.py` y `cognitive_strings.py` (< 240 LOC). Modelos desglosados en `enums.py`, `records.py`, `telemetry_schemas.py` sin exceder 225 LOC.
-  * Límite Máximo: 100% de los ficheros en `app/` por debajo de 300 LOC (fichero mayor: 292 LOC). Cobertura y retrocompatibilidad al 100% (447 tests pasando).  
+  * Límite Máximo: Ficheros en `app/` acotados a <= 300 LOC (salvo `app/core/config.py` con 302 LOC). Cobertura y retrocompatibilidad al 100% (479 tests pasando).  
 - Soporte i18n y Externalización de Prompts (jg_agente#80): Desacoplamiento y externalización de plantillas de prompts de `reason.py` hacia `app/prompts/templates/{es,en,fr,de,it}/` gestionadas por `PromptManager`. Soporte multilingüe en 5 idiomas (Español, Inglés, Francés, Alemán, Italiano), resolución jerárquica de locales (`request.locale -> plugin.default_locale -> settings.DEFAULT_LOCALE -> 'es'`), directivas cognitivas localizadas y trazabilidad de idioma en `CognitiveStepRecord`.
 - Integración Canónica con `jg_agente_sdk` (REFACTOR-SDK-001): Establecimiento del SDK como Fuente Única de Verdad (SSOT) para contratos de herramientas (`AgentTool`, `ToolResult`, `RiskLevel`, `ToolType`) y plugins (`BasePlugin`, `BaseEngine`). `app.models.tools.AgentTool` hereda directamente de `jg_sdk.contracts.AgentTool` añadiendo únicamente el adaptador de LangChain (`as_langchain_tool`). Eliminada la duplicidad de 240 líneas de código.
 - Razonamiento Iterativo Proactivo y Gobernanza HITL Multi-Paso:
@@ -45,7 +45,7 @@
 - Post-Auditoría 2 (GLOBAL-05 / GitLab jg_agente#56): Trazabilidad distribuida y propagación de Correlation-ID; implementación de `app/core/correlation.py` con `ContextVar`, `CorrelationLogFilter` y `CorrelationIdMiddleware` para captura/retorno de `X-Correlation-ID`; inyección en esquemas Pydantic (`AgentInput`, `AgentOutput`, `ExecutionThreadDetail`, `AuditRecord`, `AgentState`), en la orquestación de LangGraph y en el registro persistido de `SecurityAuditLogger` (`CoreAuditRecord.details`).  
 - Post-Auditoría 2 (AGENTE-SEC-01 / GitLab jg_agente#57): Mitigación de escape de contenedor y compromiso root; erradicación de montaje directo de `/var/run/docker.sock` y eliminación de `user: "0:0"` en `jg_agente_devops` (ejecución no-root obligatoria UID 10001 `appuser`); integración del servicio `jg_docker_socket_proxy` (`tecnativa/docker-socket-proxy`) con ACLs restrictivas (`CONTAINERS=1`, `POST=1`, `VOLUMES=0`, `EXEC=0`), vinculación de puertos a `127.0.0.1` y protección en código (`PROTECTED_INFRASTRUCTURE_CONTAINERS`).  
 - Invocación Síncrona en Adaptador LLM: `OpenAICompatibleChatModel` implementa `_generate()` delegando de forma segura en `_agenerate()` (mediante aislamiento en ThreadPoolExecutor en presencia de event loops activos), permitiendo la interoperabilidad transparente con herramientas y plugins que ejecutan invocaciones síncronas (`llm.invoke()`).
-- Suite de Pruebas: Suite completa pasando al 100% (Ruff, MyPy estricto en 112 ficheros, 371+ tests Pytest).
+- Suite de Pruebas: Suite completa pasando al 100% (Ruff limpio, MyPy estricto en 151 ficheros de `app/` y `tests/`, 479 tests Pytest).
 
 ---
 
@@ -98,20 +98,63 @@
    - `background_execution_service.py`: Gestión de ejecuciones asíncronas de fondo mediante BackgroundTasks.
 
 7. **Arquitectura de Seguridad Modular y Desacoplada (`app/security/`):**
-   El subsistema de seguridad se descompone en submódulos especializados de responsabilidad única (<300 LOC):
+   El subsistema de seguridad se descompone en submódulos especializados de responsabilidad única (<300 LOC) integrados con `jg_sdk`:
+   - `auth.py`: Verificación de autenticación HMAC-SHA256 del Control Plane (`verify_control_plane_auth`) y re-exportación de primitivas criptográficas desde `jg_sdk.security.hmac`.
    - `guard.py`: Fachada de intercepción para `execute_tool()` y sanitización de entrada.
    - `guard_policy.py`: Evaluación desacoplada de políticas de riesgo, RBAC, degradación de checkpoints y HITL.
    - `sanitizer.py`: Detección universal y recursiva de inyección de comandos shell, directory traversal y escapes de jail del workspace.
    - `tool_executor.py`: Invocación física segura (sync/async) con control de timeout determinista y encapsulación de `ToolResult`.
-   - `ssrf.py`: Fachada canónica y singleton de prevención SSRF.
-   - `ssrf_validator.py`: Validador central de esquemas, redes privadas y denegación de hostnames.
-   - `dns_pinning.py`: Backends httpcore (`SSRFSafeSyncBackend`, `SSRFSafeAsyncBackend`) con resolución DNS previa y pinning a nivel socket TCP (mitigación TOCTOU).
+   - `ssrf.py`: Fachada canónica y singleton thread-safe de prevención SSRF.
+   - `ssrf_validator.py`: Validador central (`SSRFValidator`) que hereda directamente de `jg_sdk.security.ssrf.SSRFValidator`, inyectando `settings.SSRF_*` y resolución DNS síncrona/asíncrona con DNS Pinning.
+   - `dns_pinning.py`: Backends httpcore públicos (`SSRFSafeSyncBackend`, `SSRFSafeAsyncBackend`) con resolución DNS previa y pinning a nivel socket TCP (mitigación TOCTOU).
    - `safe_http_client.py`: Clientes y transportes HTTP seguros (`SSRFSafeTransport`, `SSRFSafeAsyncTransport`).
-   - `ip_policy.py`: Constantes normativas (RFC1918, RFC6598, loopback, link-local) y excepciones (`SSRFValidationError`).
-   - `ssrf_url_inspector.py`: Análisis léxico preliminar de URLs e inspección recursiva de payloads en herramientas.
-   - `audit.py`: Logger de auditoría inmutable en memoria con búfer circular.
+   - `ip_policy.py`: Re-exportación canónica desde `jg_sdk.security.ssrf` de constantes normativas (`DEFAULT_ALLOWED_SCHEMES`, `DEFAULT_BLOCKED_HOSTNAMES`, `DEFAULT_BLOCKED_NETWORKS`, `RFC1918_NETWORKS`) y excepción `SSRFValidationError`.
+   - `ssrf_url_inspector.py`: Análisis léxico preliminar de URLs, delegación de `build_pinned_info` a `jg_sdk.security.ssrf` e inspección recursiva de payloads en herramientas.
+   - `audit.py`: Logger de auditoría inmutable en memoria (`SecurityAuditLogger`) con búfer circular.
+   - `audit_recorder.py`: Delegado especializado (`AuditRecorder`) para la formulación y registro de eventos de seguridad.
    - `audit_builders.py`: Factoría constructora de `AuditRecord` tipados para decisiones, estímulos, ejecuciones y transiciones de estado.
    - `audit_persistence.py`: Persistencia asíncrona no bloqueante en PostgreSQL (`core_audit_records`) con desacoplamiento de integridad referencial.
+
+8. **Estructura Completa de Módulos (`app/`):**
+   ```text
+   app/
+   ├── main.py                              # Entrypoint FastAPI y ciclo de vida (lifespan)
+   ├── api/                                 # Adaptadores HTTP REST delgados
+   │   ├── executions.py                    # Ciclo cognitivo y resolución HITL (/executions/*)
+   │   ├── telemetry.py                     # Observabilidad (/health, /metrics, /capabilities)
+   │   └── tools.py                         # Invocación directa determinista (/tools/{tool_name}/execute)
+   ├── core/                                # Motor central, grafo, LLM, plugins y registro
+   │   ├── async_compat.py                  # Helpers de interoperabilidad sync/async
+   │   ├── boot.py                          # Secuencia de arranque y validación de capacidades
+   │   ├── checkpointer.py                  # Inicialización sync/async del checkpointer de LangGraph
+   │   ├── checkpointer_allowed_classes.py  # Lista blanca de tipos serializables en checkpoints
+   │   ├── config.py                        # Configuración tipada Pydantic Settings
+   │   ├── correlation.py                   # ContextVar, filtro y middleware X-Correlation-ID
+   │   ├── graph.py / graph_builder.py      # Ensamblaje estático del grafo cognitivo en boot
+   │   ├── graph_edges.py / graph_nodes.py  # Enrutamiento, aristas, topología y envoltorios de nodos
+   │   ├── graph_routes.py / graph_topology.py
+   │   ├── heartbeat.py                     # Servicio periódico de heartbeat hacia jg_dashboard
+   │   ├── llm.py / llm_openai.py           # Factoría LLM, cliente OpenAI-compatible, mock y rate-limit
+   │   ├── llm_mock.py / llm_ratelimit.py
+   │   ├── plugin_loader.py / plugin_manager.py # Descubrimiento y carga de plugins
+   │   ├── postgres_saver.py                # Adaptador PostgresSaver para checkpoints
+   │   ├── registration*.py                 # Cliente, servicio y store (0600) de registro Zero-Trust
+   │   └── registry.py / registry_subregistries.py # CapabilityRegistry, ToolRegistry, EngineRegistry, PluginCatalog
+   ├── db/                                  # Capa de persistencia relacional SQLAlchemy
+   │   ├── base.py / exceptions.py / models.py / session.py
+   ├── models/                              # Contratos y esquemas (re-exportados desde jg_sdk + estado local)
+   │   ├── enums.py / io.py / records.py / registration.py / state.py / telemetry_schemas.py / tools.py
+   ├── nodes/                               # Nodos del grafo cognitivo LangGraph
+   │   ├── observe.py / reason*.py / plan.py / risk_assess*.py / human_approval*.py
+   │   └── execute*.py / verify.py / rollback.py / evaluate*.py / conclude*.py
+   ├── plugins/                             # Contratos base de plugins y engines (re-exportados de jg_sdk)
+   │   └── base.py
+   ├── prompts/                             # Gestor i18n, constantes y plantillas en 5 idiomas
+   │   ├── manager.py / i18n_constants.py / cognitive_strings.py
+   │   └── templates/{es,en,fr,de,it}/{system,hitl_planning,hitl_human,intent_classifier,guidance}.txt
+   ├── security/                            # Guard, SSRF (jg_sdk), DNS pinning, HMAC auth y auditoría
+   └── services/                            # Orquestación, consultas, persistencia, HITL, webhooks y background
+   ```
 
 ---
 
@@ -323,17 +366,18 @@ El ciclo de confianza y aprovisionamiento entre `jg_agente` y `jg_dashboard` sig
 ```
 
 ### Endpoints del Agente (API Interna)
-- `POST /executions/trigger`: Inicia una ejecución síncrona o asíncrona *(Requiere HMAC `X-Signature`, `X-Timestamp`, `X-Agent-ID`)*.
+- `POST /executions/trigger`: Inicia una ejecución síncrona o asíncrona del grafo cognitivo *(Requiere HMAC `X-Signature`, `X-Timestamp`, `X-Agent-ID`)*.
 - `GET /executions/{thread_id}`: Consulta estado actual, checkpoints e historial *(Requiere HMAC `X-Signature`, `X-Timestamp`, `X-Agent-ID`)*.
 - `POST /executions/{thread_id}/approve`: Reanuda un flujo pausado por HITL *(Requiere HMAC `X-Signature`, `X-Timestamp`, `X-Agent-ID`)*.
 - `POST /executions/{thread_id}/reject`: Cancela un flujo pausado por HITL *(Requiere HMAC `X-Signature`, `X-Timestamp`, `X-Agent-ID`)*.
-- `GET /capabilities`: Devuelve catálogo de tools, engines y versiones cargadas.
+- `POST /tools/{tool_name}/execute`: Invocación directa, síncrona y determinista de una herramienta registrada en `CapabilityRegistry` a través de `SecurityGuard.execute_tool` sin intermediación del LLM (`app/api/tools.py`). Normaliza la salida con `normalize_to_json_primitives` (`jg_sdk.mcp.normalizer`) y devuelve HTTP 200 (`ToolExecutionResponse`), HTTP 404 si la herramienta no existe, HTTP 409 Conflict si requiere aprobación HITL (`PolicyDecision.REQUIRE_HUMAN_APPROVAL`), o HTTP 403 Forbidden si es bloqueada por política (`PolicyDecision.DENY`) *(Requiere HMAC `X-Signature`, `X-Timestamp`, `X-Agent-ID`)*.
+- `GET /capabilities`: Devuelve catálogo de plugins, tools (incluyendo `input_schema` en formato JSON Schema extraído de `args_schema`), engines y versiones cargadas.
 - `GET /health` y `GET /metrics`: Telemetría y estado de salud.
 
 > [!NOTE]
-> **Contrato Canónico de Autenticación (`/executions/*`):**
+> **Contrato Canónico de Autenticación (`/executions/*` y `/tools/*`):**
 > `canonical_string = METHOD\nPATH\nTIMESTAMP\nSHA256(RAW_BODY)`  
-> La firma HMAC-SHA256 se valida con ventana anti-replay de $\pm 300$ segundos contra el secreto permanente del agente. Cualquier discrepancia responde con HTTP 401 Unauthorized.
+> La firma HMAC-SHA256 (`verify_control_plane_auth` en `app/security/auth.py`, delegando en `jg_sdk.security.hmac`) se valida con ventana anti-replay de $\pm 300$ segundos contra el secreto permanente del agente. Cualquier discrepancia responde con HTTP 401 Unauthorized.
 
 ---
 
@@ -350,7 +394,8 @@ A partir de la versión 2.39.0 (`jg_agente#80`), el nodo cognitivo `reason` y lo
     * `intent_classifier.txt`: Clasificación de intenciones y saludos/despedidas triviales.
     * `guidance.txt`: Realimentación cognitiva ante iteraciones sucesivas (`needs_more_info`).
 
-- **Gestor Centralizado (`PromptManager` en `app/prompts/manager.py`):**
+- **Gestor Centralizado y Diccionarios Localizados (`app/prompts/`):**
+  - `PromptManager` (`app/prompts/manager.py`), apoyado en `i18n_constants.py` (constantes léxicas, verbos mutativos, saludos y directivas de longitud) y `cognitive_strings.py` (títulos y descripciones de trazas cognitivas).
   - Jerarquía estricta de resolución de locale:
     ```text
     1. request.locale (parámetro de entrada AgentInput)
@@ -385,7 +430,7 @@ El desarrollo de `jg_agente` se considerará validado únicamente cuando los dos
 
 ---
 
-## 9. Decisiones Explícitamente Pospuestas (Fuera de Alcance MVP)
+## 10. Decisiones Explícitamente Pospuestas (Fuera de Alcance MVP)
 
 Las siguientes funcionalidades no forman parte del MVP y no deben incluirse en el backlog inicial:
 - Memoria conversacional multi-turn avanzada persistente entre distintos canales.
