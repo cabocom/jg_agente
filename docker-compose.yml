@@ -1,6 +1,12 @@
+x-standard-dns: &standard-dns
+  dns:
+    - 8.8.8.8
+    - 1.1.1.1
+
 services:
   # Base de datos PostgreSQL para checkpoints de LangGraph y tablas del Core (core_*)
   jg_agente_postgres:
+    <<: *standard-dns
     image: postgres:16-alpine
     container_name: jg_agente_postgres
     restart: unless-stopped
@@ -23,6 +29,7 @@ services:
 
   # Motor de ejecución cognitivo jg_agente (Execution Plane)
   jg_agente:
+    <<: *standard-dns
     build:
       context: .
       dockerfile: Dockerfile
